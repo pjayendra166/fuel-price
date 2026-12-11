@@ -1,0 +1,23 @@
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      # Shared cache for all workers: routes, plans, rate limits and the daily ORS budget.
+      REDIS_URL: redis://redis:6379/0
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
+    ports:
+      - "8082:8000"
+    volumes:
+      - sqlite_data:/app/db
+    depends_on:
+      - redis
+    # Prepare the database, then serve with gunicorn.
+    command: sh -c "python manage.py migrate && python manage.py load_fuel_stations && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --timeout 60 --access-logfile -"
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+volumes:
+  sqlite_data:

@@ -1,0 +1,10 @@
+Django>=6.1,<6.2
+djangorestframework>=3.16
+requests>=2.32
+numpy>=2.1
+scipy>=1.14
+python-dotenv>=1.0
+polyline>=2.0
+gunicorn>=23.0
+whitenoise>=6.8
+redis>=5.2
