@@ -57,7 +57,13 @@ Response (shortened; the numbers are illustrative):
 
 To see the map, paste `map` into https://geojson.io. It uses simplestyle colours: the route is blue, start green, finish red and fuel stops amber.
 
-Every error has the same shape: `{"error": "message"}`. Invalid input also lists the problem per field under `"details"`.
+### `GET /api/health/`
+
+Returns `200 {"status": "ok", "checks": {"database": "ok", "cache": "ok"}}` when the app can serve trips, and `503` if the stations are not loaded or the cache (Redis) is down. It never calls the routing API and is not rate limited, so a load balancer can poll it. The Docker image uses it as its `HEALTHCHECK`.
+
+### Errors
+
+Every error has the same shape: `{"error": "message"}`, including unknown URLs (404) and unexpected server errors (500, details only in the log). Invalid input also lists the problem per field under `"details"`.
 
 | Status | When |
 |---|---|
@@ -110,6 +116,8 @@ Stations are held in memory as numpy arrays and loaded once per process; each re
 | `ORS_DAILY_LIMIT` | 1900 | stop calling ORS after this many calls per UTC day (0 = no cap) |
 | `ROUTE_RATE_LIMIT` | `60/hour` | requests per client IP (empty = no limit) |
 | `REDIS_URL` | – | shared cache for several workers, e.g. `redis://redis:6379/0` |
+| `LOG_LEVEL` | `INFO` | log level of the app's own messages |
+| `WEB_CONCURRENCY` | 3 | gunicorn workers |
 | `ROUTE_CORRIDOR_MILES` | 10 | max distance of a station from the route |
 | `START_SEARCH_MILES` | 50 | first stop must be this close to the start |
 | `STOP_PENALTY_USD` | 5 | cost of one extra stop (0 = cheapest fuel, ignoring stops) |
@@ -117,7 +125,9 @@ Stations are held in memory as numpy arrays and loaded once per process; each re
 
 ## Deployment
 
-`docker compose up` runs gunicorn (`WEB_CONCURRENCY` workers, default 3) with Redis. Static files are served by WhiteNoise. The Django admin is off unless `ADMIN_ENABLED=1`. Behind an HTTPS reverse proxy, also set:
+`docker compose up` runs gunicorn (`WEB_CONCURRENCY` workers, default 3) with Redis. On start the container migrates, loads the stations and then hands over to gunicorn (`scripts/start.sh`), which shuts down gracefully on `SIGTERM`. Docker checks `/api/health/` every 30 s, and both services restart unless stopped. Logs, including tracebacks of any 500, go to stdout.
+
+Dependencies are pinned to exact versions in `requirements.txt`. GitHub Actions (`.github/workflows/ci.yml`) runs on every push: migration check, tests, `check --deploy` with production settings, and a Docker build. Static files are served by WhiteNoise. The Django admin is off unless `ADMIN_ENABLED=1`. Behind an HTTPS reverse proxy, also set:
 
 | Variable | Meaning |
 |---|---|
@@ -135,6 +145,7 @@ Read the code in this order. Each file does one thing:
 ```
 fuelroute/
   views.py                          the endpoint: validate -> geocode -> cache -> route -> plan -> respond
+  health.py                         /api/health/ and the JSON 404/500 pages
   throttles.py                      requests per client IP (ROUTE_RATE_LIMIT)
   exceptions.py                     every error as {"error": ...}
   services/geocode.py               "City, ST" / "lat,lng" -> coordinates, USA border check (offline)

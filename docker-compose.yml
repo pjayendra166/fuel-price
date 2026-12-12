@@ -11,13 +11,21 @@ services:
     volumes:
       - sqlite_data:/app/db
     depends_on:
-      - redis
-    # Prepare the database, then serve with gunicorn.
-    command: sh -c "python manage.py migrate && python manage.py load_fuel_stations && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --timeout 60 --access-logfile -"
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    # Migrates, loads the stations and starts gunicorn (scripts/start.sh, the image's CMD).
+    # The health check is defined in the Dockerfile.
 
   redis:
     image: redis:7-alpine
     command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
 
 volumes:
   sqlite_data:

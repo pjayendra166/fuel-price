@@ -53,6 +53,8 @@ CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = env_flag('SECURE_SSL_REDIRECT')
 SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '0'))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env_flag('SECURE_HSTS_INCLUDE_SUBDOMAINS')
+# The container health check calls the app over plain HTTP from inside the container.
+SECURE_REDIRECT_EXEMPT = [r'^api/health/$']
 if env_flag('BEHIND_HTTPS_PROXY'):
     # The proxy terminates TLS and tells us the original scheme in this header.
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
@@ -209,9 +211,20 @@ START_SEARCH_MILES = float(os.getenv("START_SEARCH_MILES", "50"))      # tank st
 STOP_PENALTY_USD = float(os.getenv("STOP_PENALTY_USD", "5"))           # cost of one extra stop; 0 = cheapest fuel regardless of stop count
 THIN_WINDOW_MILES = float(os.getenv("THIN_WINDOW_MILES", "10"))        # ignore a station if a cheaper one is this close along the route
 
+# Everything goes to stdout/stderr, where Docker and most hosts collect it.
+# Django's own default only prints request errors when DEBUG is on, so without the
+# "django" logger below a 500 in production would leave no traceback anywhere.
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"fuelroute": {"handlers": ["console"], "level": "INFO"}},
+    "formatters": {
+        "plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"},
+    },
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "fuelroute": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
+    },
 }

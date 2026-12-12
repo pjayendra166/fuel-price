@@ -22,5 +22,8 @@ USER app
 
 EXPOSE 8000
 
-# WEB_CONCURRENCY sets the number of workers (gunicorn reads it itself).
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--timeout", "60", "--access-logfile", "-"]
+HEALTHCHECK --interval=30s --timeout=6s --start-period=60s --retries=3 \
+    CMD ["python", "scripts/healthcheck.py"]
+
+# Migrate, load the stations, then run gunicorn (see scripts/start.sh).
+CMD ["sh", "scripts/start.sh"]

@@ -535,3 +535,47 @@ class RouterTests(SimpleTestCase):
                 self.assertRaises(RoutingError) as raised:
             get_route((40.0, -100.0), (40.0, -90.0))
         self.assertEqual(raised.exception.status, 504)
+
+
+class HealthAndErrorPageTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+
+    def test_health_is_503_until_stations_are_loaded(self):
+        response = self.client.get(reverse("health"))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["checks"]["database"], "no fuel stations loaded")
+
+        FuelStation.objects.create(
+            opis_id=1, name="S", address="", city="X", state="NE", price=Decimal("3.00"), lat=40.0, lng=-99.0,
+        )
+        response = self.client.get(reverse("health"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok", "checks": {"database": "ok", "cache": "ok"}})
+
+    def test_health_is_503_when_the_cache_is_down(self):
+        FuelStation.objects.create(
+            opis_id=1, name="S", address="", city="X", state="NE", price=Decimal("3.00"), lat=40.0, lng=-99.0,
+        )
+        with mock.patch("fuelroute.health.cache.set", side_effect=ConnectionError("redis down")), \
+                self.assertLogs("fuelroute.health", level="ERROR"):
+            response = self.client.get(reverse("health"))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["checks"]["cache"], "unavailable")
+
+    def test_unknown_url_is_a_json_404(self):
+        response = self.client.get("/no-such-page/")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"error": "Not found."})
+
+    def test_unhandled_error_is_a_json_500_without_details(self):
+        self.client.raise_request_exception = False
+        with mock.patch("fuelroute.views.geocode", side_effect=RuntimeError("secret internals")), \
+                self.assertLogs("django.request", level="ERROR"):
+            response = self.client.post(
+                reverse("route-plan"), {"start": "a", "finish": "b"}, content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {"error": "Internal server error."})
+        self.assertNotIn("secret", response.content.decode())

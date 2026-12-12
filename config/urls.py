@@ -18,9 +18,16 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
+from fuelroute.health import health
+
 urlpatterns = [
+    path('api/health/', health, name='health'),
     path('api/', include('fuelroute.urls')),
 ]
+
+# Errors outside the API views (unknown URL, unhandled exception) are JSON too.
+handler404 = 'fuelroute.health.not_found'
+handler500 = 'fuelroute.health.server_error'
 
 if settings.ADMIN_ENABLED:
     urlpatterns.append(path('admin/', admin.site.urls))

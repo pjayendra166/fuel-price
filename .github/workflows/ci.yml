@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-only-not-secret
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Migrations are up to date
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Tests
+        run: python manage.py test fuelroute
+
+      - name: Production settings pass Django's deploy checks
+        env:
+          DEBUG: "0"
+          SECRET_KEY: ci-only-a-long-random-looking-key-0123456789-abcdefghijklmnop
+          ALLOWED_HOSTS: api.example.com
+          SECURE_SSL_REDIRECT: "1"
+          SECURE_HSTS_SECONDS: "31536000"
+        run: python manage.py check --deploy --fail-level ERROR
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image builds
+        run: docker build -t fuel-route-planner .
